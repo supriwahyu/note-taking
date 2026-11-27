@@ -501,6 +501,7 @@ static void handle_editor_tap(AppUI *ui, float x, float y) {
         } else if (pt_in_rect(x, y, del_btn)) {
             ui->confirm_delete = 1;
         } else if (pt_in_rect(x, y, kb_btn)) {
+            if (ui->focus == UI_FOCUS_NONE) ui->focus = UI_FOCUS_BODY;
             if (ui->host.show_keyboard) ui->host.show_keyboard(ui->host.userdata, 1);
         } else if (pt_in_rect(x, y, pin_btn)) {
             ui->edit_pinned = !ui->edit_pinned;
@@ -512,7 +513,7 @@ static void handle_editor_tap(AppUI *ui, float x, float y) {
 
     Rect page = get_page_rect(ui);
     float margin_x = page.x + 24.0f * s;
-    float title_y = page.y + 60.0f * s;
+    float title_y = page.y + ui->inset_top + 54.0f * s;
     float title_h = 36.0f * s;
     if (y >= title_y && y <= title_y + title_h + 10.0f * s) {
         ui->focus = UI_FOCUS_TITLE;
@@ -522,7 +523,7 @@ static void handle_editor_tap(AppUI *ui, float x, float y) {
     }
 
     /* Body tap: place cursor at tapped line/column */
-    float body_y0 = title_y + title_h + 22.0f * s;
+    float body_y0 = title_y + 54.0f * s;
     if (y >= body_y0) {
         ui->focus = UI_FOCUS_BODY;
         float text_scale = 0.72f * s;

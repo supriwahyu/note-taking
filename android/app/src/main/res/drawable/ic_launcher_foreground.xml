@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Aged parchment sheet -->
+    <path
+        android:fillColor="#E8D6AE"
+        android:pathData="M30,24 L74,24 Q78,24 78,28 L78,80 Q78,84 74,84 L30,84 Q26,84 26,80 L26,28 Q26,24 30,24 Z" />
+    <!-- Parchment ruled lines -->
+    <path
+        android:fillColor="#8C6D46"
+        android:pathData="M34,38h36v2h-36zM34,47h36v2h-36zM34,56h36v2h-36zM34,65h24v2h-24z" />
+    <!-- Crimson Skyrim diamond emblem -->
+    <path
+        android:fillColor="#8A221A"
+        android:pathData="M54,28 L59,33 L54,38 L49,33 Z" />
+    <!-- Crimson wax seal -->
+    <path
+        android:fillColor="#8A221A"
+        android:pathData="M67,67m-9,0a9,9 0,1 1,18 0a9,9 0,1 1,-18 0" />
+    <path
+        android:fillColor="#E8D6AE"
+        android:pathData="M66,62h2v10h-2zM62,66h10v2h-10z" />
+</vector>

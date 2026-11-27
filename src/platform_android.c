@@ -12,12 +12,88 @@
 #include <android/window.h>
 #include <android_native_app_glue.h>
 #include <jni.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
 #define LOGI(...) ((void)__android_log_print(ANDROID_LOG_INFO, "SkyrimNotes", __VA_ARGS__))
 #define LOGE(...) ((void)__android_log_print(ANDROID_LOG_ERROR, "SkyrimNotes", __VA_ARGS__))
+
+#define IME_QUEUE_CAP 64
+
+typedef struct {
+    pthread_mutex_t lock;
+    PlatformEvent items[IME_QUEUE_CAP];
+    int head;
+    int tail;
+    ALooper *looper;
+} ImeEventQueue;
+
+static ImeEventQueue g_ime_queue = {PTHREAD_MUTEX_INITIALIZER, {{0}}, 0, 0, NULL};
+
+static void ime_queue_push(const PlatformEvent *ev) {
+    pthread_mutex_lock(&g_ime_queue.lock);
+    int next = (g_ime_queue.tail + 1) % IME_QUEUE_CAP;
+    if (next != g_ime_queue.head) {
+        g_ime_queue.items[g_ime_queue.tail] = *ev;
+        g_ime_queue.tail = next;
+    }
+    ALooper *looper = g_ime_queue.looper;
+    pthread_mutex_unlock(&g_ime_queue.lock);
+    if (looper) ALooper_wake(looper);
+}
+
+static int ime_queue_pop(PlatformEvent *out) {
+    int ok = 0;
+    pthread_mutex_lock(&g_ime_queue.lock);
+    if (g_ime_queue.head != g_ime_queue.tail) {
+        *out = g_ime_queue.items[g_ime_queue.head];
+        g_ime_queue.head = (g_ime_queue.head + 1) % IME_QUEUE_CAP;
+        ok = 1;
+    }
+    pthread_mutex_unlock(&g_ime_queue.lock);
+    return ok;
+}
+
+JNIEXPORT void JNICALL Java_com_skyrimnotes_app_MainActivity_nativeOnText(
+    JNIEnv *env, jclass cls, jstring jtext) {
+    (void)cls;
+    if (!jtext) return;
+    const char *utf = (*env)->GetStringUTFChars(env, jtext, NULL);
+    if (!utf) return;
+
+    PlatformEvent ev = {0};
+    ev.type = PLAT_EVENT_TEXT_INPUT;
+    size_t i = 0;
+    while (utf[i] && i < sizeof(ev.text) - 1) {
+        ev.text[i] = utf[i];
+        i++;
+    }
+    ev.text[i] = '\0';
+    (*env)->ReleaseStringUTFChars(env, jtext, utf);
+
+    if (i > 0) ime_queue_push(&ev);
+}
+
+JNIEXPORT void JNICALL Java_com_skyrimnotes_app_MainActivity_nativeOnKey(
+    JNIEnv *env, jclass cls, jint keyCode) {
+    (void)env;
+    (void)cls;
+    PlatformEvent ev = {0};
+    if (keyCode == AKEYCODE_DEL) {
+        ev.type = PLAT_EVENT_KEY_BACKSPACE;
+    } else if (keyCode == AKEYCODE_ENTER || keyCode == AKEYCODE_NUMPAD_ENTER) {
+        ev.type = PLAT_EVENT_KEY_ENTER;
+    } else if (keyCode == AKEYCODE_DPAD_LEFT) {
+        ev.type = PLAT_EVENT_KEY_LEFT;
+    } else if (keyCode == AKEYCODE_DPAD_RIGHT) {
+        ev.type = PLAT_EVENT_KEY_RIGHT;
+    }
+    if (ev.type != PLAT_EVENT_NONE) {
+        ime_queue_push(&ev);
+    }
+}
 
 typedef struct {
     struct android_app *app;
@@ -43,8 +119,9 @@ static double android_get_time_sec(void *userdata) {
 
 static void android_request_quit(void *userdata) {
     AndroidState *st = (AndroidState *)userdata;
-    st->quit_requested = 1;
-    ANativeActivity_finish(st->app->activity);
+    if (st && st->app && st->app->activity) {
+        ANativeActivity_finish(st->app->activity);
+    }
 }
 
 static JNIEnv *jni_attach(JavaVM *vm, int *did_attach) {
@@ -81,10 +158,22 @@ static int jni_clear_exception(JNIEnv *env) {
 static void android_show_keyboard(void *userdata, int show) {
     AndroidState *st = (AndroidState *)userdata;
     if (!st || !st->app || !st->app->activity) return;
-    if (show) {
-        ANativeActivity_showSoftInput(st->app->activity, ANATIVEACTIVITY_SHOW_SOFT_INPUT_IMPLICIT);
-    } else {
-        ANativeActivity_hideSoftInput(st->app->activity, ANATIVEACTIVITY_HIDE_SOFT_INPUT_NOT_ALWAYS);
+
+    JavaVM *vm = st->app->activity->vm;
+    int did_attach = 0;
+    JNIEnv *env = jni_attach(vm, &did_attach);
+    if (env) {
+        jobject act = st->app->activity->clazz;
+        jclass cls = (*env)->GetObjectClass(env, act);
+        if (cls) {
+            jmethodID mid = (*env)->GetMethodID(env, cls, "showKeyboard", "(Z)V");
+            if (mid) {
+                (*env)->CallVoidMethod(env, act, mid, show ? JNI_TRUE : JNI_FALSE);
+            }
+            (*env)->DeleteLocalRef(env, cls);
+        }
+        jni_clear_exception(env);
+        jni_detach(vm, did_attach);
     }
 }
 
@@ -416,6 +505,12 @@ void android_main(struct android_app *app) {
 
     double last_t = android_get_time_sec(&st);
 
+    pthread_mutex_lock(&g_ime_queue.lock);
+    g_ime_queue.looper = app->looper;
+    g_ime_queue.head = 0;
+    g_ime_queue.tail = 0;
+    pthread_mutex_unlock(&g_ime_queue.lock);
+
     while (!st.quit_requested) {
         int events = 0;
         struct android_poll_source *source = NULL;
@@ -428,6 +523,13 @@ void android_main(struct android_app *app) {
         }
         if (st.quit_requested) break;
 
+        if (st.ui_initialized) {
+            PlatformEvent ime_ev;
+            while (ime_queue_pop(&ime_ev)) {
+                ui_handle_event(&st.ui, &ime_ev);
+            }
+        }
+
         if (st.gl_ready && st.ui_initialized) {
             double now = android_get_time_sec(&st);
             float dt = (float)(now - last_t);
@@ -437,13 +539,20 @@ void android_main(struct android_app *app) {
             ui_render(&st.ui);
             if (!eglSwapBuffers(st.display, st.surface)) {
                 EGLint err = eglGetError();
-                if (err == EGL_CONTEXT_LOST) {
-                    LOGE("EGL_CONTEXT_LOST, tearing down EGL");
+                if (err == EGL_CONTEXT_LOST || err == EGL_BAD_SURFACE) {
+                    LOGE("eglSwapBuffers error 0x%x, reinitializing EGL", err);
                     term_egl(&st);
+                    if (app->window != NULL) {
+                        init_egl(&st);
+                    }
                 }
             }
         }
     }
+
+    pthread_mutex_lock(&g_ime_queue.lock);
+    g_ime_queue.looper = NULL;
+    pthread_mutex_unlock(&g_ime_queue.lock);
 
     if (st.ui_initialized) ui_free(&st.ui);
     notes_store_free(&st.store);
