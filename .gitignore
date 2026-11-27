@@ -1,0 +1,23 @@
+# C build artifacts
+skyrim-notes
+test_notes
+*.o
+*.a
+*.so
+*.out
+
+# Android / Gradle / NDK CMake
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
+*.apk
+*.aab
+*.ap_
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
