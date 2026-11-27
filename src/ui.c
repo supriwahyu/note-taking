@@ -8,8 +8,8 @@
 #include <string.h>
 #include <time.h>
 
-#define COL_INK_DARK     RGBA(40, 26, 15, 255)
-#define COL_INK_FADED    RGBA(96, 70, 44, 255)
+#define COL_INK_DARK     RGBA(0, 0, 0, 255)
+#define COL_INK_FADED    RGBA(45, 45, 45, 255)
 #define COL_INK_RULE     RGBA(135, 50, 38, 95)
 #define COL_INK_CRIMSON  RGBA(138, 34, 26, 255)
 #define COL_CRIMSON_RIM  RGBA(90, 18, 14, 255)
@@ -137,10 +137,15 @@ void ui_free(AppUI *ui) {
     ui->edit_body = NULL;
 }
 
+static void clamp_index_scroll(AppUI *ui);
+static void clamp_editor_scroll(AppUI *ui);
+
 void ui_resize(AppUI *ui, int width, int height) {
     ui->width = width > 0 ? width : 1;
     ui->height = height > 0 ? height : 1;
     compute_scale(ui);
+    clamp_index_scroll(ui);
+    clamp_editor_scroll(ui);
 }
 
 /* Word-wrapping layout helper */
@@ -220,6 +225,74 @@ static Rect get_search_rect(const AppUI *ui) {
     Rect page = get_page_rect(ui);
     float m = 20.0f * ui->scale;
     return (Rect){page.x + m, page.y + 62.0f * ui->scale, page.w - 2.0f * m, 36.0f * ui->scale};
+}
+
+static float get_index_row_h(const AppUI *ui) {
+    return 80.0f * ui->scale;
+}
+
+static void clamp_index_scroll(AppUI *ui) {
+    Rect page = get_page_rect(ui);
+    Rect search = get_search_rect(ui);
+    float list_y0 = search.y + search.h + 12.0f * ui->scale;
+    float list_h = (page.y + page.h - 12.0f * ui->scale) - list_y0;
+    if (list_h < 0.0f) list_h = 0.0f;
+
+    int total_rows = 1; /* "+ New Chronicle" row */
+    for (size_t i = 0; i < ui->store->count; i++) {
+        const Note *n = &ui->store->items[i];
+        if (str_contains_ci(n->title, ui->search_buf) ||
+            str_contains_ci(n->body, ui->search_buf)) {
+            total_rows++;
+        }
+    }
+    float content_h = (float)total_rows * get_index_row_h(ui);
+    float max_scroll = content_h - list_h;
+    if (max_scroll < 0.0f) max_scroll = 0.0f;
+    if (ui->index_scroll < 0.0f) ui->index_scroll = 0.0f;
+    if (ui->index_scroll > max_scroll) ui->index_scroll = max_scroll;
+}
+
+static void clamp_editor_scroll(AppUI *ui) {
+    float s = ui->scale;
+    Rect page = get_page_rect(ui);
+    float margin_x = page.x + 24.0f * s;
+    float title_y = page.y + 60.0f * s;
+    float body_y0 = title_y + 58.0f * s;
+    float body_h = (page.y + page.h - 26.0f * s) - body_y0;
+    if (body_h < 0.0f) body_h = 0.0f;
+    float max_w = (page.x + page.w - 18.0f * s) - margin_x;
+    float text_scale = 0.72f * s;
+    float line_h = renderer_line_height(text_scale);
+
+    WrappedLine lines[1024];
+    int nlines = wrap_text(ui->edit_body, ui->edit_body_len, max_w, text_scale, lines, 1024);
+    float content_h = (float)nlines * line_h;
+    float max_scroll = content_h - body_h;
+    if (max_scroll < 0.0f) max_scroll = 0.0f;
+    if (ui->editor_scroll < 0.0f) ui->editor_scroll = 0.0f;
+    if (ui->editor_scroll > max_scroll) ui->editor_scroll = max_scroll;
+}
+
+static void draw_text_ellipsized_n(float x, float y, float scale, const char *text,
+                                   size_t len, float max_w, uint32_t color, int force_ellipsis) {
+    if (!text) return;
+    float full_w = renderer_measure_text_n(text, len, scale);
+    if (!force_ellipsis && full_w <= max_w) {
+        renderer_draw_text_n(x, y, scale, text, len, color);
+        return;
+    }
+    float ell_w = renderer_measure_text("...", scale);
+    if (max_w <= ell_w) return;
+    size_t fit = len;
+    while (fit > 0 && renderer_measure_text_n(text, fit, scale) + ell_w > max_w) {
+        fit--;
+    }
+    char buf[256];
+    if (fit > sizeof(buf) - 4) fit = sizeof(buf) - 4;
+    if (fit > 0) memcpy(buf, text, fit);
+    memcpy(buf + fit, "...", 4);
+    renderer_draw_text(x, y, scale, buf, color);
 }
 
 static void insert_bytes(char *buf, size_t *len, size_t cap, size_t *cursor,
@@ -342,7 +415,7 @@ static void handle_index_tap(AppUI *ui, float x, float y) {
 
     Rect page = get_page_rect(ui);
     float list_y0 = search.y + search.h + 12.0f * ui->scale;
-    float row_h = 72.0f * ui->scale;
+    float row_h = get_index_row_h(ui);
     if (y < list_y0 || y > page.y + page.h) return;
 
     float rel_y = y - list_y0 + ui->index_scroll;
@@ -484,10 +557,10 @@ void ui_handle_event(AppUI *ui, const PlatformEvent *ev) {
                 float step_y = ev->y - ui->last_y;
                 if (ui->view == UI_VIEW_INDEX) {
                     ui->index_scroll -= step_y;
-                    if (ui->index_scroll < 0.0f) ui->index_scroll = 0.0f;
+                    clamp_index_scroll(ui);
                 } else {
                     ui->editor_scroll -= step_y;
-                    if (ui->editor_scroll < 0.0f) ui->editor_scroll = 0.0f;
+                    clamp_editor_scroll(ui);
                 }
             }
             ui->last_x = ev->x;
@@ -508,10 +581,10 @@ void ui_handle_event(AppUI *ui, const PlatformEvent *ev) {
     case PLAT_EVENT_SCROLL:
         if (ui->view == UI_VIEW_INDEX) {
             ui->index_scroll -= ev->dy * 32.0f * ui->scale;
-            if (ui->index_scroll < 0.0f) ui->index_scroll = 0.0f;
+            clamp_index_scroll(ui);
         } else {
             ui->editor_scroll -= ev->dy * 32.0f * ui->scale;
-            if (ui->editor_scroll < 0.0f) ui->editor_scroll = 0.0f;
+            clamp_editor_scroll(ui);
         }
         break;
     case PLAT_EVENT_BACK_BUTTON:
@@ -586,17 +659,17 @@ static void render_index_view(AppUI *ui, float anim_offset_x) {
     float list_h = (page.y + page.h - 12.0f * s) - list_y0;
     renderer_push_clip(page.x + 2.0f * s, list_y0, page.w - 4.0f * s, list_h);
 
-    float row_h = 72.0f * s;
+    float row_h = get_index_row_h(ui);
 
     /* First row in list: Add new chronicle */
     float add_ry = list_y0 - ui->index_scroll;
     if (add_ry + row_h >= list_y0 && add_ry <= list_y0 + list_h) {
-        renderer_draw_text(page.x + 20.0f * s, add_ry + 4.0f * s, 0.92f * s, "+", COL_INK_CRIMSON);
-        renderer_draw_text(page.x + 44.0f * s, add_ry + 8.0f * s, 0.78f * s, "New Chronicle", COL_INK_CRIMSON);
-        renderer_draw_text(page.x + 44.0f * s, add_ry + 38.0f * s, 0.56f * s,
+        renderer_draw_text(page.x + 20.0f * s, add_ry + 4.0f * s, 0.92f * s, "+", COL_INK_DARK);
+        renderer_draw_text(page.x + 44.0f * s, add_ry + 8.0f * s, 0.78f * s, "New Chronicle", COL_INK_DARK);
+        renderer_draw_text(page.x + 44.0f * s, add_ry + 33.0f * s, 0.56f * s,
                            "Tap to inscribe a new entry", COL_INK_FADED);
-        renderer_draw_rect(page.x + 20.0f * s, add_ry + row_h - 4.0f * s,
-                           page.w - 40.0f * s, 1.0f * s, COL_INK_FADED);
+        renderer_draw_rect(page.x + 16.0f * s, add_ry + row_h - 1.0f * s,
+                           page.w - 32.0f * s, 1.0f * s, RGBA(0, 0, 0, 35));
     }
 
     int vis_idx = 1;
@@ -613,36 +686,64 @@ static void render_index_view(AppUI *ui, float anim_offset_x) {
         if (ry + row_h < list_y0 || ry > list_y0 + list_h) continue;
 
         float cx = page.x + 26.0f * s;
-        float cy = ry + 22.0f * s;
+        float cy = ry + 20.0f * s;
         if (n->pinned) {
             renderer_draw_diamond(cx, cy, 6.0f * s, COL_INK_CRIMSON);
         } else {
             renderer_draw_diamond(cx, cy, 5.0f * s, COL_INK_FADED);
         }
 
-        float nt_scale = 0.78f * s;
-        renderer_draw_text(page.x + 44.0f * s, ry + 8.0f * s, nt_scale, n->title, COL_INK_DARK);
-
         char date_buf[32];
         format_timestamp(n->updated_at, date_buf, sizeof(date_buf));
         float meta_scale = 0.56f * s;
         float dw = renderer_measure_text(date_buf, meta_scale);
-        renderer_draw_text(page.x + page.w - 18.0f * s - dw, ry + 12.0f * s,
+        renderer_draw_text(page.x + page.w - 16.0f * s - dw, ry + 11.0f * s,
                            meta_scale, date_buf, COL_INK_FADED);
 
-        /* First line snippet */
-        char snippet[72];
-        size_t sl = 0;
+        /* Title: strictly 1 line, truncated to fit before timestamp */
+        float nt_scale = 0.78f * s;
+        float content_x = page.x + 44.0f * s;
+        float title_max_w = (page.x + page.w - 24.0f * s - dw) - content_x;
+        const char *title = n->title[0] ? n->title : "Untitled Entry";
+        draw_text_ellipsized_n(content_x, ry + 8.0f * s, nt_scale,
+                               title, strlen(title), title_max_w, COL_INK_DARK, 0);
+
+        /* Content preview: Gmail-style 2 lines */
+        float body_max_w = (page.x + page.w - 16.0f * s) - content_x;
+        char flat[512];
+        size_t fl = 0;
         if (n->body) {
-            while (n->body[sl] && n->body[sl] != '\n' && sl < sizeof(snippet) - 4) {
-                snippet[sl] = n->body[sl];
-                sl++;
+            for (size_t k = 0; n->body[k] && fl < sizeof(flat) - 1; k++) {
+                char c = n->body[k];
+                if (c == '\r' || c == '\n' || c == '\t') c = ' ';
+                if (c == ' ' && (fl == 0 || flat[fl - 1] == ' ')) continue;
+                flat[fl++] = c;
             }
         }
-        snippet[sl] = '\0';
-        if (sl == sizeof(snippet) - 4) strcat(snippet, "...");
-        renderer_draw_text(page.x + 44.0f * s, ry + 38.0f * s, meta_scale,
-                           snippet[0] ? snippet : "(Empty parchment)", COL_INK_FADED);
+        flat[fl] = '\0';
+
+        if (fl == 0) {
+            renderer_draw_text(content_x, ry + 33.0f * s, meta_scale,
+                               "(Empty parchment)", COL_INK_FADED);
+        } else {
+            WrappedLine preview_lines[3];
+            int pcount = wrap_text(flat, fl, body_max_w, meta_scale, preview_lines, 3);
+            if (pcount >= 1 && preview_lines[0].len > 0) {
+                renderer_draw_text_n(content_x, ry + 33.0f * s, meta_scale,
+                                     flat + preview_lines[0].start, preview_lines[0].len,
+                                     COL_INK_FADED);
+            }
+            if (pcount >= 2 && preview_lines[1].len > 0) {
+                int truncated = (pcount > 2) ||
+                                (preview_lines[1].start + preview_lines[1].len < fl);
+                draw_text_ellipsized_n(content_x, ry + 51.0f * s, meta_scale,
+                                       flat + preview_lines[1].start, preview_lines[1].len,
+                                       body_max_w, COL_INK_FADED, truncated);
+            }
+        }
+
+        renderer_draw_rect(page.x + 16.0f * s, ry + row_h - 1.0f * s,
+                           page.w - 32.0f * s, 1.0f * s, RGBA(0, 0, 0, 35));
     }
 
     if (matched_notes == 0 && ui->search_len > 0) {
