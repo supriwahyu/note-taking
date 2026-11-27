@@ -148,6 +148,13 @@ void ui_resize(AppUI *ui, int width, int height) {
     clamp_editor_scroll(ui);
 }
 
+void ui_set_insets(AppUI *ui, float top, float bottom) {
+    ui->inset_top = top > 0.0f ? top : 0.0f;
+    ui->inset_bottom = bottom > 0.0f ? bottom : 0.0f;
+    clamp_index_scroll(ui);
+    clamp_editor_scroll(ui);
+}
+
 /* Word-wrapping layout helper */
 typedef struct {
     size_t start;
@@ -213,7 +220,7 @@ static Rect get_page_rect(const AppUI *ui) {
 static void get_editor_buttons(const AppUI *ui, Rect *back_btn, Rect *pin_btn,
                                Rect *kb_btn, Rect *del_btn) {
     float s = ui->scale;
-    float y = 14.0f * s;
+    float y = ui->inset_top + 12.0f * s;
     float h = 32.0f * s;
     *back_btn = (Rect){16.0f * s, y, 82.0f * s, h};
     *del_btn  = (Rect){(float)ui->width - 78.0f * s, y, 62.0f * s, h};
@@ -224,18 +231,19 @@ static void get_editor_buttons(const AppUI *ui, Rect *back_btn, Rect *pin_btn,
 static Rect get_search_rect(const AppUI *ui) {
     Rect page = get_page_rect(ui);
     float m = 20.0f * ui->scale;
-    return (Rect){page.x + m, page.y + 62.0f * ui->scale, page.w - 2.0f * m, 36.0f * ui->scale};
+    return (Rect){page.x + m, page.y + ui->inset_top + 52.0f * ui->scale,
+                  page.w - 2.0f * m, 34.0f * ui->scale};
 }
 
 static float get_index_row_h(const AppUI *ui) {
-    return 80.0f * ui->scale;
+    return 72.0f * ui->scale;
 }
 
 static void clamp_index_scroll(AppUI *ui) {
     Rect page = get_page_rect(ui);
     Rect search = get_search_rect(ui);
-    float list_y0 = search.y + search.h + 12.0f * ui->scale;
-    float list_h = (page.y + page.h - 12.0f * ui->scale) - list_y0;
+    float list_y0 = search.y + search.h + 10.0f * ui->scale;
+    float list_h = (page.y + page.h - ui->inset_bottom - 10.0f * ui->scale) - list_y0;
     if (list_h < 0.0f) list_h = 0.0f;
 
     int total_rows = 1; /* "+ New Chronicle" row */
@@ -257,9 +265,9 @@ static void clamp_editor_scroll(AppUI *ui) {
     float s = ui->scale;
     Rect page = get_page_rect(ui);
     float margin_x = page.x + 24.0f * s;
-    float title_y = page.y + 60.0f * s;
-    float body_y0 = title_y + 58.0f * s;
-    float body_h = (page.y + page.h - 26.0f * s) - body_y0;
+    float title_y = page.y + ui->inset_top + 54.0f * s;
+    float body_y0 = title_y + 54.0f * s;
+    float body_h = (page.y + page.h - ui->inset_bottom - 26.0f * s) - body_y0;
     if (body_h < 0.0f) body_h = 0.0f;
     float max_w = (page.x + page.w - 18.0f * s) - margin_x;
     float text_scale = 0.72f * s;
@@ -414,9 +422,9 @@ static void handle_index_tap(AppUI *ui, float x, float y) {
     ui->focus = UI_FOCUS_NONE;
 
     Rect page = get_page_rect(ui);
-    float list_y0 = search.y + search.h + 12.0f * ui->scale;
+    float list_y0 = search.y + search.h + 10.0f * ui->scale;
     float row_h = get_index_row_h(ui);
-    if (y < list_y0 || y > page.y + page.h) return;
+    if (y < list_y0 || y > page.y + page.h - ui->inset_bottom) return;
 
     float rel_y = y - list_y0 + ui->index_scroll;
     int target_vis_idx = (int)(rel_y / row_h);
@@ -635,7 +643,7 @@ static void render_index_view(AppUI *ui, float anim_offset_x) {
     const char *hdr_title = "CHRONICLES";
     float tw = renderer_measure_text(hdr_title, title_scale);
     float tx = page.x + (page.w - tw) * 0.5f;
-    float ty = page.y + 18.0f * s;
+    float ty = page.y + ui->inset_top + 14.0f * s;
     float mid_y = ty + renderer_line_height(title_scale) * 0.48f;
     renderer_draw_diamond(tx - 16.0f * s, mid_y, 4.5f * s, COL_INK_CRIMSON);
     renderer_draw_text(tx, ty, title_scale, hdr_title, COL_INK_DARK);
@@ -655,8 +663,8 @@ static void render_index_view(AppUI *ui, float anim_offset_x) {
         renderer_draw_text(search.x + 12.0f * s, st_y, st_scale, "Search chronicles...", COL_INK_FADED);
     }
 
-    float list_y0 = search.y + search.h + 12.0f * s;
-    float list_h = (page.y + page.h - 12.0f * s) - list_y0;
+    float list_y0 = search.y + search.h + 10.0f * s;
+    float list_h = (page.y + page.h - ui->inset_bottom - 10.0f * s) - list_y0;
     renderer_push_clip(page.x + 2.0f * s, list_y0, page.w - 4.0f * s, list_h);
 
     float row_h = get_index_row_h(ui);
@@ -666,7 +674,7 @@ static void render_index_view(AppUI *ui, float anim_offset_x) {
     if (add_ry + row_h >= list_y0 && add_ry <= list_y0 + list_h) {
         renderer_draw_text(page.x + 20.0f * s, add_ry + 4.0f * s, 0.92f * s, "+", COL_INK_DARK);
         renderer_draw_text(page.x + 44.0f * s, add_ry + 8.0f * s, 0.78f * s, "New Chronicle", COL_INK_DARK);
-        renderer_draw_text(page.x + 44.0f * s, add_ry + 33.0f * s, 0.56f * s,
+        renderer_draw_text(page.x + 44.0f * s, add_ry + 30.0f * s, 0.56f * s,
                            "Tap to inscribe a new entry", COL_INK_FADED);
         renderer_draw_rect(page.x + 16.0f * s, add_ry + row_h - 1.0f * s,
                            page.w - 32.0f * s, 1.0f * s, RGBA(0, 0, 0, 35));
@@ -723,20 +731,20 @@ static void render_index_view(AppUI *ui, float anim_offset_x) {
         flat[fl] = '\0';
 
         if (fl == 0) {
-            renderer_draw_text(content_x, ry + 33.0f * s, meta_scale,
+            renderer_draw_text(content_x, ry + 30.0f * s, meta_scale,
                                "(Empty parchment)", COL_INK_FADED);
         } else {
             WrappedLine preview_lines[3];
             int pcount = wrap_text(flat, fl, body_max_w, meta_scale, preview_lines, 3);
             if (pcount >= 1 && preview_lines[0].len > 0) {
-                renderer_draw_text_n(content_x, ry + 33.0f * s, meta_scale,
+                renderer_draw_text_n(content_x, ry + 30.0f * s, meta_scale,
                                      flat + preview_lines[0].start, preview_lines[0].len,
                                      COL_INK_FADED);
             }
             if (pcount >= 2 && preview_lines[1].len > 0) {
                 int truncated = (pcount > 2) ||
                                 (preview_lines[1].start + preview_lines[1].len < fl);
-                draw_text_ellipsized_n(content_x, ry + 51.0f * s, meta_scale,
+                draw_text_ellipsized_n(content_x, ry + 47.0f * s, meta_scale,
                                        flat + preview_lines[1].start, preview_lines[1].len,
                                        body_max_w, COL_INK_FADED, truncated);
             }
@@ -790,7 +798,7 @@ static void render_editor_view(AppUI *ui, float anim_offset_x) {
 
     /* Title */
     float title_scale = 0.92f * s;
-    float title_y = page.y + 60.0f * s;
+    float title_y = page.y + ui->inset_top + 54.0f * s;
     renderer_draw_text(margin_x, title_y, title_scale,
                        ui->edit_title[0] ? ui->edit_title : "Untitled Entry",
                        ui->edit_title[0] ? COL_INK_DARK : COL_INK_FADED);
@@ -802,11 +810,11 @@ static void render_editor_view(AppUI *ui, float anim_offset_x) {
                            COL_INK_CRIMSON);
     }
 
-    renderer_draw_ornament_divider(margin_x, title_y + 38.0f * s, page.w - 54.0f * s, COL_INK_FADED);
+    renderer_draw_ornament_divider(margin_x, title_y + 36.0f * s, page.w - 54.0f * s, COL_INK_FADED);
 
     /* Body text */
-    float body_y0 = title_y + 58.0f * s;
-    float body_h = (page.y + page.h - 26.0f * s) - body_y0;
+    float body_y0 = title_y + 54.0f * s;
+    float body_h = (page.y + page.h - ui->inset_bottom - 26.0f * s) - body_y0;
     float max_w = (page.x + page.w - 18.0f * s) - margin_x;
 
     renderer_push_clip(margin_x - 4.0f * s, body_y0, max_w + 8.0f * s, body_h);
@@ -843,7 +851,7 @@ static void render_editor_view(AppUI *ui, float anim_offset_x) {
     /* Status bar */
     const char *status = ui->dirty ? "Quill active..." :
                          ((ui->time_sec - ui->status_flash_time < 2.0) ? "Inscribed" : "Saved");
-    renderer_draw_text(margin_x, page.y + page.h - 22.0f * s, 0.52f * s, status, COL_INK_FADED);
+    renderer_draw_text(margin_x, page.y + page.h - ui->inset_bottom - 22.0f * s, 0.52f * s, status, COL_INK_FADED);
 
     /* Delete confirmation modal */
     if (ui->confirm_delete) {

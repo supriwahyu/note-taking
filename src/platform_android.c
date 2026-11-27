@@ -300,6 +300,7 @@ static void on_app_cmd(struct android_app *app, int32_t cmd) {
         break;
     case APP_CMD_WINDOW_RESIZED:
     case APP_CMD_CONFIG_CHANGED:
+    case APP_CMD_CONTENT_RECT_CHANGED:
         if (st->gl_ready && st->surface != EGL_NO_SURFACE) {
             EGLint w = 0, h = 0;
             eglQuerySurface(st->display, st->surface, EGL_WIDTH, &w);
@@ -310,6 +311,14 @@ static void on_app_cmd(struct android_app *app, int32_t cmd) {
                 renderer_resize(w, h);
                 if (st->ui_initialized) ui_resize(&st->ui, w, h);
             }
+        }
+        if (st->ui_initialized && st->height > 0) {
+            float top = (float)app->contentRect.top;
+            float bottom = 0.0f;
+            if (app->contentRect.bottom > 0 && app->contentRect.bottom < st->height) {
+                bottom = (float)(st->height - app->contentRect.bottom);
+            }
+            ui_set_insets(&st->ui, top, bottom);
         }
         break;
     case APP_CMD_LOST_FOCUS:

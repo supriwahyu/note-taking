@@ -23,6 +23,8 @@ typedef struct {
     int width;
     int height;
     float scale;
+    float inset_top;
+    float inset_bottom;
 
     UIView view;
     UIFocus focus;
@@ -65,6 +67,7 @@ typedef struct {
 void ui_init(AppUI *ui, NoteStore *store, PlatformHost host, int width, int height);
 void ui_free(AppUI *ui);
 void ui_resize(AppUI *ui, int width, int height);
+void ui_set_insets(AppUI *ui, float top, float bottom);
 void ui_handle_event(AppUI *ui, const PlatformEvent *ev);
 void ui_update(AppUI *ui, float dt_sec, double time_sec);
 void ui_render(AppUI *ui);

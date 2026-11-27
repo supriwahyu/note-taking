@@ -3,5 +3,6 @@
     <style name="SkyrimTheme" parent="@android:style/Theme.NoTitleBar">
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:windowFullscreen">false</item>
+        <item name="android:fitsSystemWindows">true</item>
     </style>
 </resources>
