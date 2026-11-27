@@ -222,13 +222,6 @@ static Rect get_search_rect(const AppUI *ui) {
     return (Rect){page.x + m, page.y + 62.0f * ui->scale, page.w - 2.0f * m, 36.0f * ui->scale};
 }
 
-static Rect get_fab_rect(const AppUI *ui) {
-    float r = 28.0f * ui->scale;
-    float cx = (float)ui->width - 42.0f * ui->scale;
-    float cy = (float)ui->height - 42.0f * ui->scale;
-    return (Rect){cx - r, cy - r, r * 2.0f, r * 2.0f};
-}
-
 static void insert_bytes(char *buf, size_t *len, size_t cap, size_t *cursor,
                          const char *ins, size_t ins_len) {
     if (*len + ins_len >= cap) return;
@@ -332,18 +325,6 @@ static void handle_text_edit_event(AppUI *ui, const PlatformEvent *ev) {
 }
 
 static void handle_index_tap(AppUI *ui, float x, float y) {
-    Rect fab = get_fab_rect(ui);
-    if (pt_in_rect(x, y, fab)) {
-        Note *n = notes_store_create(ui->store, "New Chronicle", "");
-        if (n) {
-            open_note_view(ui, n->id);
-            ui->focus = UI_FOCUS_TITLE;
-            ui->title_cursor = ui->edit_title_len;
-            if (ui->host.show_keyboard) ui->host.show_keyboard(ui->host.userdata, 1);
-        }
-        return;
-    }
-
     Rect search = get_search_rect(ui);
     if (pt_in_rect(x, y, search)) {
         /* Clear button on right side of search */
@@ -368,7 +349,18 @@ static void handle_index_tap(AppUI *ui, float x, float y) {
     int target_vis_idx = (int)(rel_y / row_h);
     if (target_vis_idx < 0) return;
 
-    int vis_idx = 0;
+    if (target_vis_idx == 0) {
+        Note *n = notes_store_create(ui->store, "New Chronicle", "");
+        if (n) {
+            open_note_view(ui, n->id);
+            ui->focus = UI_FOCUS_TITLE;
+            ui->title_cursor = ui->edit_title_len;
+            if (ui->host.show_keyboard) ui->host.show_keyboard(ui->host.userdata, 1);
+        }
+        return;
+    }
+
+    int vis_idx = 1;
     for (size_t i = 0; i < ui->store->count; i++) {
         Note *n = &ui->store->items[i];
         if (!str_contains_ci(n->title, ui->search_buf) &&
@@ -560,29 +552,11 @@ void ui_update(AppUI *ui, float dt_sec, double time_sec) {
     }
 }
 
-static void draw_brass_corners(Rect r, float s) {
-    float b = 12.0f * s;
-    float t = 2.0f * s;
-    renderer_draw_rect(r.x, r.y, b, t, COL_GOLD_BRASS);
-    renderer_draw_rect(r.x, r.y, t, b, COL_GOLD_BRASS);
-
-    renderer_draw_rect(r.x + r.w - b, r.y, b, t, COL_GOLD_BRASS);
-    renderer_draw_rect(r.x + r.w - t, r.y, t, b, COL_GOLD_BRASS);
-
-    renderer_draw_rect(r.x, r.y + r.h - t, b, t, COL_GOLD_BRASS);
-    renderer_draw_rect(r.x, r.y + r.h - b, t, b, COL_GOLD_BRASS);
-
-    renderer_draw_rect(r.x + r.w - b, r.y + r.h - t, b, t, COL_GOLD_BRASS);
-    renderer_draw_rect(r.x + r.w - t, r.y + r.h - b, t, b, COL_GOLD_BRASS);
-}
-
 static void render_index_view(AppUI *ui, float anim_offset_x) {
     float s = ui->scale;
     Rect page = get_page_rect(ui);
     page.x += anim_offset_x;
     renderer_draw_parchment(page.x, page.y, page.w, page.h, 0.0f, 0.0f, 0);
-    Rect frame = {page.x + 6.0f * s, page.y + 6.0f * s, page.w - 12.0f * s, page.h - 12.0f * s};
-    draw_brass_corners(frame, s);
 
     float title_scale = 0.95f * s;
     const char *hdr_title = "CHRONICLES";
@@ -613,13 +587,27 @@ static void render_index_view(AppUI *ui, float anim_offset_x) {
     renderer_push_clip(page.x + 2.0f * s, list_y0, page.w - 4.0f * s, list_h);
 
     float row_h = 72.0f * s;
-    int vis_idx = 0;
+
+    /* First row in list: Add new chronicle */
+    float add_ry = list_y0 - ui->index_scroll;
+    if (add_ry + row_h >= list_y0 && add_ry <= list_y0 + list_h) {
+        renderer_draw_text(page.x + 20.0f * s, add_ry + 4.0f * s, 0.92f * s, "+", COL_INK_CRIMSON);
+        renderer_draw_text(page.x + 44.0f * s, add_ry + 8.0f * s, 0.78f * s, "New Chronicle", COL_INK_CRIMSON);
+        renderer_draw_text(page.x + 44.0f * s, add_ry + 38.0f * s, 0.56f * s,
+                           "Tap to inscribe a new entry", COL_INK_FADED);
+        renderer_draw_rect(page.x + 20.0f * s, add_ry + row_h - 4.0f * s,
+                           page.w - 40.0f * s, 1.0f * s, COL_INK_FADED);
+    }
+
+    int vis_idx = 1;
+    int matched_notes = 0;
     for (size_t i = 0; i < ui->store->count; i++) {
         const Note *n = &ui->store->items[i];
         if (!str_contains_ci(n->title, ui->search_buf) &&
             !str_contains_ci(n->body, ui->search_buf)) {
             continue;
         }
+        matched_notes++;
         float ry = list_y0 + vis_idx * row_h - ui->index_scroll;
         vis_idx++;
         if (ry + row_h < list_y0 || ry > list_y0 + list_h) continue;
@@ -657,22 +645,12 @@ static void render_index_view(AppUI *ui, float anim_offset_x) {
                            snippet[0] ? snippet : "(Empty parchment)", COL_INK_FADED);
     }
 
-    if (vis_idx == 0) {
-        renderer_draw_text(page.x + 36.0f * s, list_y0 + 24.0f * s, 0.72f * s,
-                           "No entries match your quill.", COL_INK_FADED);
+    if (matched_notes == 0 && ui->search_len > 0) {
+        renderer_draw_text(page.x + 36.0f * s, list_y0 + row_h - ui->index_scroll + 16.0f * s,
+                           0.72f * s, "No entries match your quill.", COL_INK_FADED);
     }
 
     renderer_pop_clip();
-
-    /* Wax seal + New Entry FAB */
-    Rect fab = get_fab_rect(ui);
-    float fx = fab.x + fab.w * 0.5f;
-    float fy = fab.y + fab.h * 0.5f;
-    renderer_draw_wax_seal(fx, fy, fab.w * 0.5f, COL_INK_CRIMSON, COL_CRIMSON_RIM);
-    float plus_scale = 1.05f * s;
-    float pw = renderer_measure_text("+", plus_scale);
-    float ph = renderer_line_height(plus_scale);
-    renderer_draw_text(fx - pw * 0.5f, fy - ph * 0.52f, plus_scale, "+", COL_CREAM_TEXT);
 }
 
 static void render_editor_view(AppUI *ui, float anim_offset_x) {
@@ -683,8 +661,6 @@ static void render_editor_view(AppUI *ui, float anim_offset_x) {
     float text_scale = 0.72f * s;
     float line_h = renderer_line_height(text_scale);
     renderer_draw_parchment(page.x, page.y, page.w, page.h, ui->editor_scroll, line_h, 0);
-    Rect frame = {page.x + 6.0f * s, page.y + 6.0f * s, page.w - 12.0f * s, page.h - 12.0f * s};
-    draw_brass_corners(frame, s);
 
     float btn_scale = 0.62f * s;
     Rect back_btn, pin_btn, kb_btn, del_btn;

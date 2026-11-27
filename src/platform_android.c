@@ -288,12 +288,11 @@ static void on_app_cmd(struct android_app *app, int32_t cmd) {
     switch (cmd) {
     case APP_CMD_INIT_WINDOW:
         if (app->window != NULL) {
-            ANativeActivity_setWindowFlags(app->activity, AWINDOW_FLAG_FULLSCREEN, 0);
+            ANativeActivity_setWindowFlags(app->activity, 0, AWINDOW_FLAG_FULLSCREEN);
             init_egl(st);
         }
         break;
     case APP_CMD_GAINED_FOCUS:
-        ANativeActivity_setWindowFlags(app->activity, AWINDOW_FLAG_FULLSCREEN, 0);
         break;
     case APP_CMD_TERM_WINDOW:
         if (st->ui_initialized) ui_flush_save(&st->ui);
