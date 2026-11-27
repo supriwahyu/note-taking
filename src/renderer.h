@@ -27,6 +27,8 @@ void renderer_draw_leather(float x, float y, float w, float h);
 /* 2D primitives */
 void renderer_draw_rect(float x, float y, float w, float h, uint32_t rgba);
 void renderer_draw_rect_outline(float x, float y, float w, float h, float thickness, uint32_t rgba);
+void renderer_draw_rounded_rect(float x, float y, float w, float h, float r, uint32_t rgba);
+void renderer_draw_rounded_rect_outline(float x, float y, float w, float h, float r, float thickness, uint32_t rgba);
 void renderer_draw_diamond(float cx, float cy, float r, uint32_t rgba);
 void renderer_draw_ornament_divider(float x, float y, float w, uint32_t rgba);
 void renderer_draw_wax_seal(float cx, float cy, float r, uint32_t rgba, uint32_t rim_rgba);

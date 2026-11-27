@@ -222,10 +222,11 @@ static void get_editor_buttons(const AppUI *ui, Rect *back_btn, Rect *pin_btn,
     float s = ui->scale;
     float y = ui->inset_top + 12.0f * s;
     float h = 32.0f * s;
-    *back_btn = (Rect){16.0f * s, y, 82.0f * s, h};
-    *del_btn  = (Rect){(float)ui->width - 78.0f * s, y, 62.0f * s, h};
-    *kb_btn   = (Rect){del_btn->x - 66.0f * s, y, 58.0f * s, h};
-    *pin_btn  = (Rect){kb_btn->x - 74.0f * s, y, 66.0f * s, h};
+    float gap = 8.0f * s;
+    *back_btn = (Rect){16.0f * s, y, 88.0f * s, h};
+    *del_btn  = (Rect){(float)ui->width - 16.0f * s - 64.0f * s, y, 64.0f * s, h};
+    *kb_btn   = (Rect){del_btn->x - gap - 64.0f * s, y, 64.0f * s, h};
+    *pin_btn  = (Rect){kb_btn->x - gap - 74.0f * s, y, 74.0f * s, h};
 }
 
 static Rect get_search_rect(const AppUI *ui) {
@@ -338,6 +339,9 @@ static void handle_text_edit_event(AppUI *ui, const PlatformEvent *ev) {
         } else if (ev->type == PLAT_EVENT_KEY_BACKSPACE && ui->search_len > 0) {
             ui->search_buf[--ui->search_len] = '\0';
             ui->index_scroll = 0.0f;
+        } else if (ev->type == PLAT_EVENT_KEY_ENTER) {
+            ui->focus = UI_FOCUS_NONE;
+            if (ui->host.show_keyboard) ui->host.show_keyboard(ui->host.userdata, 0);
         }
         return;
     }
@@ -409,9 +413,10 @@ static void handle_index_tap(AppUI *ui, float x, float y) {
     Rect search = get_search_rect(ui);
     if (pt_in_rect(x, y, search)) {
         /* Clear button on right side of search */
-        if (ui->search_len > 0 && x > search.x + search.w - 36.0f * ui->scale) {
+        if (ui->search_len > 0 && x > search.x + search.w - 42.0f * ui->scale) {
             ui->search_buf[0] = '\0';
             ui->search_len = 0;
+            ui->index_scroll = 0.0f;
         } else {
             ui->focus = UI_FOCUS_SEARCH;
             if (ui->host.show_keyboard) ui->host.show_keyboard(ui->host.userdata, 1);
@@ -419,6 +424,9 @@ static void handle_index_tap(AppUI *ui, float x, float y) {
         return;
     }
 
+    if (ui->focus == UI_FOCUS_SEARCH && ui->host.show_keyboard) {
+        ui->host.show_keyboard(ui->host.userdata, 0);
+    }
     ui->focus = UI_FOCUS_NONE;
 
     Rect page = get_page_rect(ui);
@@ -651,16 +659,33 @@ static void render_index_view(AppUI *ui, float anim_offset_x) {
 
     Rect search = get_search_rect(ui);
     search.x += anim_offset_x;
-    renderer_draw_rect(search.x, search.y, search.w, search.h, COL_HIGHLIGHT);
-    renderer_draw_rect_outline(search.x, search.y, search.w, search.h, 1.0f * s, COL_INK_FADED);
+    float search_r = search.h * 0.5f;
+    renderer_draw_rounded_rect(search.x, search.y, search.w, search.h, search_r, COL_HIGHLIGHT);
+    renderer_draw_rounded_rect_outline(search.x, search.y, search.w, search.h, search_r,
+                                       ui->focus == UI_FOCUS_SEARCH ? 1.8f * s : 1.0f * s,
+                                       ui->focus == UI_FOCUS_SEARCH ? COL_INK_DARK : COL_INK_FADED);
 
     float st_scale = 0.68f * s;
-    float st_y = search.y + (search.h - renderer_line_height(st_scale)) * 0.5f;
+    float st_lh = renderer_line_height(st_scale);
+    float st_y = search.y + (search.h - st_lh) * 0.5f;
+    float text_x = search.x + 16.0f * s;
     if (ui->search_len > 0) {
-        renderer_draw_text(search.x + 12.0f * s, st_y, st_scale, ui->search_buf, COL_INK_DARK);
-        renderer_draw_text(search.x + search.w - 22.0f * s, st_y, st_scale, "x", COL_INK_CRIMSON);
-    } else {
-        renderer_draw_text(search.x + 12.0f * s, st_y, st_scale, "Search chronicles...", COL_INK_FADED);
+        float clear_w = 34.0f * s;
+        float search_max_w = search.w - 16.0f * s - clear_w;
+        draw_text_ellipsized_n(text_x, st_y, st_scale, ui->search_buf, ui->search_len,
+                               search_max_w, COL_INK_DARK, 0);
+        renderer_draw_text(search.x + search.w - 24.0f * s, st_y, st_scale, "x", COL_INK_CRIMSON);
+    } else if (ui->focus != UI_FOCUS_SEARCH) {
+        renderer_draw_text(text_x, st_y, st_scale, "Search chronicles...", COL_INK_FADED);
+    }
+
+    int blink = ((int)(ui->time_sec * 2.0)) % 2 == 0;
+    if (ui->focus == UI_FOCUS_SEARCH && blink) {
+        float cw = renderer_measure_text_n(ui->search_buf, ui->search_len, st_scale);
+        float max_cx = search.x + search.w - 36.0f * s;
+        float cx = text_x + cw;
+        if (cx > max_cx) cx = max_cx;
+        renderer_draw_rect(cx, st_y + 2.0f * s, 2.0f * s, st_lh - 4.0f * s, COL_INK_CRIMSON);
     }
 
     float list_y0 = search.y + search.h + 10.0f * s;
@@ -762,6 +787,20 @@ static void render_index_view(AppUI *ui, float anim_offset_x) {
     renderer_pop_clip();
 }
 
+static void draw_pill_button(Rect r, float s, float text_scale, const char *label,
+                             uint32_t bg, uint32_t border, uint32_t text_col) {
+    float radius = r.h * 0.5f;
+    if (bg != 0) {
+        renderer_draw_rounded_rect(r.x, r.y, r.w, r.h, radius, bg);
+    }
+    if (border != 0) {
+        renderer_draw_rounded_rect_outline(r.x, r.y, r.w, r.h, radius, 1.2f * s, border);
+    }
+    float tw = renderer_measure_text(label, text_scale);
+    float th = renderer_line_height(text_scale);
+    renderer_draw_text(r.x + (r.w - tw) * 0.5f, r.y + (r.h - th) * 0.5f, text_scale, label, text_col);
+}
+
 static void render_editor_view(AppUI *ui, float anim_offset_x) {
     float s = ui->scale;
     Rect page = get_page_rect(ui);
@@ -779,20 +818,13 @@ static void render_editor_view(AppUI *ui, float anim_offset_x) {
     kb_btn.x   += anim_offset_x;
     del_btn.x  += anim_offset_x;
 
-    renderer_draw_rect_outline(back_btn.x, back_btn.y, back_btn.w, back_btn.h, 1.0f * s, COL_INK_FADED);
-    renderer_draw_text(back_btn.x + 10.0f * s, back_btn.y + 6.0f * s, btn_scale, "< Index", COL_INK_DARK);
-
-    renderer_draw_rect_outline(pin_btn.x, pin_btn.y, pin_btn.w, pin_btn.h, 1.0f * s,
-                               ui->edit_pinned ? COL_INK_CRIMSON : COL_INK_FADED);
-    renderer_draw_text(pin_btn.x + 10.0f * s, pin_btn.y + 6.0f * s, btn_scale,
-                       ui->edit_pinned ? "Pinned" : "Pin",
-                       ui->edit_pinned ? COL_INK_CRIMSON : COL_INK_DARK);
-
-    renderer_draw_rect_outline(kb_btn.x, kb_btn.y, kb_btn.w, kb_btn.h, 1.0f * s, COL_INK_FADED);
-    renderer_draw_text(kb_btn.x + 10.0f * s, kb_btn.y + 6.0f * s, btn_scale, "Keys", COL_INK_DARK);
-
-    renderer_draw_rect_outline(del_btn.x, del_btn.y, del_btn.w, del_btn.h, 1.0f * s, COL_INK_CRIMSON);
-    renderer_draw_text(del_btn.x + 12.0f * s, del_btn.y + 6.0f * s, btn_scale, "Burn", COL_INK_CRIMSON);
+    draw_pill_button(back_btn, s, btn_scale, "< Index", COL_HIGHLIGHT, COL_INK_FADED, COL_INK_DARK);
+    draw_pill_button(pin_btn, s, btn_scale, ui->edit_pinned ? "Pinned" : "Pin",
+                     ui->edit_pinned ? RGBA(138, 34, 26, 28) : COL_HIGHLIGHT,
+                     ui->edit_pinned ? COL_INK_CRIMSON : COL_INK_FADED,
+                     ui->edit_pinned ? COL_INK_CRIMSON : COL_INK_DARK);
+    draw_pill_button(kb_btn, s, btn_scale, "Keys", COL_HIGHLIGHT, COL_INK_FADED, COL_INK_DARK);
+    draw_pill_button(del_btn, s, btn_scale, "Burn", RGBA(138, 34, 26, 20), COL_INK_CRIMSON, COL_INK_CRIMSON);
 
     float margin_x = page.x + 24.0f * s;
 
@@ -867,10 +899,8 @@ static void render_editor_view(AppUI *ui, float anim_offset_x) {
 
         Rect burn_btn = {mx + 20.0f * s, my + mh - 48.0f * s, 108.0f * s, 34.0f * s};
         Rect keep_btn = {mx + mw - 128.0f * s, my + mh - 48.0f * s, 108.0f * s, 34.0f * s};
-        renderer_draw_rect(burn_btn.x, burn_btn.y, burn_btn.w, burn_btn.h, COL_INK_CRIMSON);
-        renderer_draw_text(burn_btn.x + 28.0f * s, burn_btn.y + 7.0f * s, 0.65f * s, "Burn", COL_CREAM_TEXT);
-        renderer_draw_rect_outline(keep_btn.x, keep_btn.y, keep_btn.w, keep_btn.h, 1.5f * s, COL_INK_DARK);
-        renderer_draw_text(keep_btn.x + 28.0f * s, keep_btn.y + 7.0f * s, 0.65f * s, "Keep", COL_INK_DARK);
+        draw_pill_button(burn_btn, s, 0.65f * s, "Burn", COL_INK_CRIMSON, 0, COL_CREAM_TEXT);
+        draw_pill_button(keep_btn, s, 0.65f * s, "Keep", COL_HIGHLIGHT, COL_INK_DARK, COL_INK_DARK);
     }
 }
 

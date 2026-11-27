@@ -429,6 +429,81 @@ void renderer_draw_rect_outline(float x, float y, float w, float h, float t, uin
     renderer_draw_rect(x + w - t, y + t, t, h - 2.0f * t, rgba);
 }
 
+void renderer_draw_rounded_rect(float x, float y, float w, float h, float r, uint32_t rgba) {
+    if (w <= 0.0f || h <= 0.0f) return;
+    float max_r = (w < h ? w : h) * 0.5f;
+    if (r > max_r) r = max_r;
+    if (r <= 0.5f) {
+        renderer_draw_rect(x, y, w, h, rgba);
+        return;
+    }
+
+    renderer_draw_rect(x + r, y, w - 2.0f * r, h, rgba);
+    renderer_draw_rect(x, y + r, r, h - 2.0f * r, rgba);
+    renderer_draw_rect(x + w - r, y + r, r, h - 2.0f * r, rgba);
+
+    const int segs = 12;
+    ensure_batch_mode(0, 4 * segs * 3);
+    float cr, cg, cb, ca;
+    unpack_rgba(rgba, &cr, &cg, &cb, &ca);
+
+    float cx[4] = {x + w - r, x + r, x + r, x + w - r};
+    float cy[4] = {y + h - r, y + h - r, y + r, y + r};
+    float a_start[4] = {0.0f, 1.5707963f, 3.1415926f, 4.7123890f};
+    float step = 1.5707963f / (float)segs;
+
+    for (int c = 0; c < 4; c++) {
+        for (int i = 0; i < segs; i++) {
+            float a0 = a_start[c] + (float)i * step;
+            float a1 = a_start[c] + (float)(i + 1) * step;
+            push_tri(cx[c], cy[c], 0, 0,
+                     cx[c] + cosf(a0) * r, cy[c] + sinf(a0) * r, 0, 0,
+                     cx[c] + cosf(a1) * r, cy[c] + sinf(a1) * r, 0, 0,
+                     cr, cg, cb, ca);
+        }
+    }
+}
+
+void renderer_draw_rounded_rect_outline(float x, float y, float w, float h, float r, float t, uint32_t rgba) {
+    if (w <= 0.0f || h <= 0.0f || t <= 0.0f) return;
+    float max_r = (w < h ? w : h) * 0.5f;
+    if (r > max_r) r = max_r;
+    if (r <= 0.5f) {
+        renderer_draw_rect_outline(x, y, w, h, t, rgba);
+        return;
+    }
+    if (t > r) t = r;
+    float ir = r - t;
+
+    renderer_draw_rect(x + r, y, w - 2.0f * r, t, rgba);
+    renderer_draw_rect(x + r, y + h - t, w - 2.0f * r, t, rgba);
+    renderer_draw_rect(x, y + r, t, h - 2.0f * r, rgba);
+    renderer_draw_rect(x + w - t, y + r, t, h - 2.0f * r, rgba);
+
+    const int segs = 12;
+    ensure_batch_mode(0, 4 * segs * 6);
+    float cr, cg, cb, ca;
+    unpack_rgba(rgba, &cr, &cg, &cb, &ca);
+
+    float cx[4] = {x + w - r, x + r, x + r, x + w - r};
+    float cy[4] = {y + h - r, y + h - r, y + r, y + r};
+    float a_start[4] = {0.0f, 1.5707963f, 3.1415926f, 4.7123890f};
+    float step = 1.5707963f / (float)segs;
+
+    for (int c = 0; c < 4; c++) {
+        for (int i = 0; i < segs; i++) {
+            float a0 = a_start[c] + (float)i * step;
+            float a1 = a_start[c] + (float)(i + 1) * step;
+            float ox0 = cx[c] + cosf(a0) * r, oy0 = cy[c] + sinf(a0) * r;
+            float ox1 = cx[c] + cosf(a1) * r, oy1 = cy[c] + sinf(a1) * r;
+            float ix0 = cx[c] + cosf(a0) * ir, iy0 = cy[c] + sinf(a0) * ir;
+            float ix1 = cx[c] + cosf(a1) * ir, iy1 = cy[c] + sinf(a1) * ir;
+            push_tri(ox0, oy0, 0, 0, ox1, oy1, 0, 0, ix1, iy1, 0, 0, cr, cg, cb, ca);
+            push_tri(ox0, oy0, 0, 0, ix1, iy1, 0, 0, ix0, iy0, 0, 0, cr, cg, cb, ca);
+        }
+    }
+}
+
 void renderer_draw_diamond(float cx, float cy, float r, uint32_t rgba) {
     ensure_batch_mode(0, 6);
     float cr, cg, cb, ca;
